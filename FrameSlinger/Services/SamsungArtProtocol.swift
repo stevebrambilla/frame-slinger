@@ -9,11 +9,17 @@ enum SamsungArtProtocol {
         let secured: Bool
     }
 
+    struct MatteCatalog: Equatable, Sendable {
+        let matteTypes: [String]
+        let matteColors: [String]
+    }
+
     enum IncomingEvent: Equatable, Sendable {
         case channelConnected(token: String?)
         case channelReady
         case unauthorized
         case timeout
+        case matteList(MatteCatalog)
         case readyToUse(D2DConnectionInfo)
         case imageAdded(contentID: String)
         case imageSelected(contentID: String?)
@@ -37,14 +43,27 @@ enum SamsungArtProtocol {
         return components.url
     }
 
+    static func makeGetMatteListMessage(
+        requestID: String = UUID().uuidString
+    ) throws -> String {
+        let inner: [String: Any] = [
+            "request": "get_matte_list",
+            "request_id": requestID,
+            "id": requestID,
+        ]
+        return try wrapArtAppRequest(inner)
+    }
+
     static func makeSendImageMessage(
         fileSize: Int,
         fileType: String = "jpg",
         matte: MatteOption = .none,
+        supportedColorIDs: [String]? = nil,
         requestID: String = UUID().uuidString,
         connectionID: UInt32 = UInt32.random(in: 1_000_000...UInt32(Int32.max)),
         date: Date = Date()
     ) throws -> String {
+        let matteID = matte.samsungMatteID(supportedColorIDs: supportedColorIDs)
         let inner: [String: Any] = [
             "request": "send_image",
             "file_type": fileType,
@@ -56,9 +75,27 @@ enum SamsungArtProtocol {
                 "id": requestID,
             ],
             "image_date": formatExifDate(date),
-            "matte_id": matte.samsungMatteID,
-            "portrait_matte_id": matte.samsungMatteID,
+            "matte_id": matteID,
+            "portrait_matte_id": matteID,
             "file_size": fileSize,
+        ]
+        return try wrapArtAppRequest(inner)
+    }
+
+    static func makeChangeMatteMessage(
+        contentID: String,
+        matte: MatteOption,
+        supportedColorIDs: [String]? = nil,
+        requestID: String = UUID().uuidString
+    ) throws -> String {
+        let matteID = matte.samsungMatteID(supportedColorIDs: supportedColorIDs)
+        let inner: [String: Any] = [
+            "request": "change_matte",
+            "content_id": contentID,
+            "matte_id": matteID,
+            "portrait_matte_id": matteID,
+            "request_id": requestID,
+            "id": requestID,
         ]
         return try wrapArtAppRequest(inner)
     }
@@ -163,6 +200,11 @@ enum SamsungArtProtocol {
         }
 
         switch subEvent {
+        case "get_matte_list":
+            let types = parseMatteListArray(inner["matte_type_list"], key: "matte_type")
+            let colors = parseMatteListArray(inner["matte_color_list"], key: "color")
+            return .matteList(MatteCatalog(matteTypes: types, matteColors: colors))
+
         case "ready_to_use":
             guard let connInfo = parseConnInfo(inner["conn_info"], fallbackHost: fallbackHost) else {
                 return .artError(code: "bad_conn_info", message: "TV sent incomplete upload connection info.")
@@ -188,6 +230,17 @@ enum SamsungArtProtocol {
         default:
             return .ignored
         }
+    }
+
+    private static func parseMatteListArray(_ raw: Any?, key: String) -> [String] {
+        let items: [[String: Any]]?
+        if let str = raw as? String, let data = str.data(using: .utf8) {
+            items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        } else {
+            items = raw as? [[String: Any]]
+        }
+        guard let items else { return [] }
+        return items.compactMap { $0[key] as? String }
     }
 
     static func parseConnInfo(_ raw: Any?, fallbackHost: String) -> D2DConnectionInfo? {

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ArtworkDropCanvas: View {
     let artwork: ArtworkItem?
+    let matte: MatteOption
     let isDropTargeted: Bool
     let onChooseImage: () -> Void
 
@@ -15,6 +16,7 @@ struct ArtworkDropCanvas: View {
                 .padding(.vertical, 12)
         }
         .animation(.smooth(duration: 0.25), value: artwork?.id)
+        .animation(.smooth(duration: 0.22), value: matte)
         .animation(.smooth(duration: 0.18), value: isDropTargeted)
     }
 
@@ -49,10 +51,26 @@ struct ArtworkDropCanvas: View {
     }
 
     private func artworkPreview(_ artwork: ArtworkItem) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            Image(decorative: artwork.previewImage, scale: 1.0)
-                .resizable()
-                .aspectRatio(16.0 / 9.0, contentMode: .fill)
+        let previewCG = artwork.previewCGImage(for: matte)
+        let is4K = artwork.isNative4K(for: matte)
+
+        return ZStack(alignment: .bottomLeading) {
+            GeometryReader { proxy in
+                let size = proxy.size
+                ZStack {
+                    if matte.isEnabled {
+                        matteBoardBackground
+                        mattedArtwork(previewCG, in: size)
+                    } else {
+                        Image(decorative: previewCG, scale: 1.0)
+                            .resizable()
+                            .aspectRatio(16.0 / 9.0, contentMode: .fill)
+                            .frame(width: size.width, height: size.height)
+                            .clipped()
+                    }
+                }
+                .frame(width: size.width, height: size.height)
+            }
 
             // Subtle floating metadata tag
             HStack(spacing: 8) {
@@ -61,11 +79,11 @@ struct ArtworkDropCanvas: View {
                     .lineLimit(1)
                 Text("·")
                     .foregroundStyle(.secondary)
-                Text(artwork.dimensionsSummary)
+                Text(artwork.dimensionsSummary(for: matte))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if artwork.is4K {
+                if is4K {
                     Text("4K")
                         .font(.system(size: 10, weight: .bold, design: .rounded))
                         .foregroundStyle(.primary)
@@ -82,6 +100,125 @@ struct ArtworkDropCanvas: View {
             .glassEffect(.regular, in: Capsule())
             .padding(14)
         }
+    }
+
+    private var matteBoardBackground: some View {
+        ZStack {
+            matte.resolvedColor.swiftUIColor
+
+            // Subtle museum mat-board top lighting so the matte feels tactile rather than flat.
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(matte.resolvedColor.isDark ? 0.06 : 0.14),
+                    Color.clear,
+                    Color.black.opacity(matte.resolvedColor.isDark ? 0.16 : 0.07),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func mattedArtwork(_ cgImage: CGImage, in canvasSize: CGSize) -> some View {
+        let w = canvasSize.width
+        let h = canvasSize.height
+
+        switch matte.style {
+        case .none:
+            EmptyView()
+
+        case .modernThin:
+            fixedOpeningArtwork(cgImage, width: w * 0.89, height: h * 0.89, isShadowbox: false)
+
+        case .modern:
+            fixedOpeningArtwork(cgImage, width: w * 0.78, height: h * 0.78, isShadowbox: false)
+
+        case .modernWide:
+            fixedOpeningArtwork(cgImage, width: w * 0.64, height: h * 0.64, isShadowbox: false)
+
+        case .shadowbox:
+            fixedOpeningArtwork(cgImage, width: w * 0.74, height: h * 0.74, isShadowbox: true)
+
+        case .panoramic:
+            fixedOpeningArtwork(cgImage, width: w * 0.87, height: h * 0.56, isShadowbox: false)
+
+        case .flexible:
+            let inset = min(w, h) * 0.11
+            Image(decorative: cgImage, scale: 1.0)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: max(1, w - inset * 2), maxHeight: max(1, h - inset * 2))
+                .overlay {
+                    matteOpeningBevel(isShadowbox: false)
+                }
+        }
+    }
+
+    private func fixedOpeningArtwork(
+        _ cgImage: CGImage,
+        width: CGFloat,
+        height: CGFloat,
+        isShadowbox: Bool
+    ) -> some View {
+        Image(decorative: cgImage, scale: 1.0)
+            .resizable()
+            .scaledToFill()
+            .frame(width: max(1, width), height: max(1, height))
+            .clipped()
+            .overlay {
+                matteOpeningBevel(isShadowbox: isShadowbox)
+            }
+    }
+
+    private func matteOpeningBevel(isShadowbox: Bool) -> some View {
+        ZStack {
+            if isShadowbox {
+                // Deep recessed drop shadow cast from the shadowbox mat onto the artwork.
+                Rectangle()
+                    .strokeBorder(Color.black.opacity(0.42), lineWidth: 2)
+                    .overlay(alignment: .top) {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.48), Color.clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 18)
+                    }
+                    .overlay(alignment: .leading) {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.28), Color.clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: 12)
+                    }
+                    .overlay(alignment: .trailing) {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.22), Color.clear],
+                            startPoint: .trailing,
+                            endPoint: .leading
+                        )
+                        .frame(width: 10)
+                    }
+            } else {
+                // Subtle 45-degree paper mat-board bevel edge.
+                Rectangle()
+                    .strokeBorder(
+                        Color.black.opacity(matte.resolvedColor.isDark ? 0.50 : 0.16),
+                        lineWidth: 1
+                    )
+                    .overlay(alignment: .top) {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.16), Color.clear],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 5)
+                    }
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private var emptyDropPrompt: some View {

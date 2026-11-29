@@ -32,7 +32,15 @@ struct ImageProcessorTests {
         #expect(item.outputWidth == 3840)
         #expect(item.outputHeight == 2160)
         #expect(item.wasCropped == true)
-        #expect(item.matte == .none)
+        #expect(item.flexibleJPEGData != nil)
+        #expect(item.flexibleOutputWidth == 1620)
+        #expect(item.flexibleOutputHeight == 2160)
+
+        let flexData = item.uploadJPEGData(for: MatteOption(style: .flexible, color: .warm))
+        let flexSource = try #require(CGImageSourceCreateWithData(flexData as CFData, nil))
+        let flexProps = try #require(CGImageSourceCopyPropertiesAtIndex(flexSource, 0, nil) as? [CFString: Any])
+        #expect(flexProps[kCGImagePropertyPixelWidth] as? Int == 1620)
+        #expect(flexProps[kCGImagePropertyPixelHeight] as? Int == 2160)
 
         let source = try #require(CGImageSourceCreateWithData(item.jpegData as CFData, nil))
         let props = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])

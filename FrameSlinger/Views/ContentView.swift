@@ -17,9 +17,18 @@ struct ContentView: View {
 
             ArtworkDropCanvas(
                 artwork: appState.artwork,
+                matte: appState.selectedMatte,
                 isDropTargeted: isDropTargeted,
                 onChooseImage: { appState.presentOpenPanel() }
             )
+
+            if appState.showMatteTray {
+                MattePickerTray(selection: $appState.selectedMatte)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 4)
+                    .padding(.bottom, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
 
             bottomDock
                 .padding(.horizontal, 24)
@@ -27,6 +36,7 @@ struct ContentView: View {
                 .padding(.bottom, 20)
         }
         .frame(minWidth: 680, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
+        .animation(.smooth(duration: 0.25), value: appState.showMatteTray)
         .background {
             ambientBackdrop
                 .ignoresSafeArea()
@@ -130,8 +140,6 @@ struct ContentView: View {
         }
     }
 
-    /// Bottom Liquid Glass control dock.
-    /// Designed as a `GlassEffectContainer` so a future Matte picker control can be added alongside Status and Send.
     private var bottomDock: some View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 12) {
@@ -142,6 +150,8 @@ struct ContentView: View {
                 )
 
                 Spacer(minLength: 12)
+
+                matteToggleButton
 
                 Button {
                     appState.sendArtwork()
@@ -164,6 +174,41 @@ struct ContentView: View {
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
+    }
+
+    private var matteToggleButton: some View {
+        Button {
+            withAnimation(.smooth(duration: 0.25)) {
+                appState.showMatteTray.toggle()
+            }
+        } label: {
+            HStack(spacing: 7) {
+                if appState.selectedMatte.isEnabled {
+                    Circle()
+                        .fill(appState.selectedMatte.resolvedColor.swiftUIColor)
+                        .frame(width: 11, height: 11)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(Color.primary.opacity(0.3), lineWidth: 0.75)
+                        }
+                } else {
+                    Image(systemName: "rectangle.inset.filled")
+                        .font(.subheadline)
+                }
+
+                Text(appState.selectedMatte.buttonSummary)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+
+                Image(systemName: appState.showMatteTray ? "chevron.down" : "chevron.up")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 4)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .help(appState.showMatteTray ? "Hide Matte Options" : "Customize Matte")
     }
 
     private var tvButtonTitle: String {

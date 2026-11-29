@@ -12,6 +12,8 @@ final class AppState {
     private(set) var isDiscovering = false
 
     private(set) var artwork: ArtworkItem?
+    var selectedMatte: MatteOption = .none
+    var showMatteTray = false
     private(set) var status: SlingStatus = .idle
 
     var manualIPError: String?
@@ -135,7 +137,7 @@ final class AppState {
         imageTask = Task {
             do {
                 let processed = try await Task.detached(priority: .userInitiated) {
-                    try processor.process(url: url, matte: .none)
+                    try processor.process(url: url)
                 }.value
                 guard !Task.isCancelled else { return }
                 self.artwork = processed
@@ -155,7 +157,7 @@ final class AppState {
         imageTask = Task {
             do {
                 let processed = try await Task.detached(priority: .userInitiated) {
-                    try processor.process(data: data, filename: filename, matte: .none)
+                    try processor.process(data: data, filename: filename)
                 }.value
                 guard !Task.isCancelled else { return }
                 self.artwork = processed
@@ -188,6 +190,8 @@ final class AppState {
 
         uploadTask?.cancel()
         let tvName = tv.name
+        let matte = selectedMatte
+        let uploadData = artwork.uploadJPEGData(for: matte)
         let client = artClient
         let store = storage
 
@@ -196,9 +200,9 @@ final class AppState {
         uploadTask = Task {
             do {
                 let result = try await client.uploadAndDisplay(
-                    imageData: artwork.jpegData,
+                    imageData: uploadData,
                     to: tv,
-                    matte: artwork.matte
+                    matte: matte
                 ) { stage in
                     Task { @MainActor in
                         switch stage {

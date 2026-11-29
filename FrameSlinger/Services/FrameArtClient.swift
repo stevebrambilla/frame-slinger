@@ -67,6 +67,8 @@ actor FrameArtClient {
         case displaying
     }
 
+    private var cachedMatteCatalogs: [String: SamsungArtProtocol.MatteCatalog] = [:]
+
     func uploadAndDisplay(
         imageData: Data,
         to tv: FrameTV,
@@ -115,10 +117,20 @@ actor FrameArtClient {
 
         onStageChange(.uploading)
 
+        // Query the TV's supported matte list once per TV so firmware color spelling quirks are handled automatically.
+        var supportedColors = cachedMatteCatalogs[tv.id]?.matteColors
+        if matte.isEnabled && supportedColors == nil {
+            if let catalog = try? await fetchMatteCatalog(on: wsTask, fallbackHost: tv.host) {
+                cachedMatteCatalogs[tv.id] = catalog
+                supportedColors = catalog.matteColors
+            }
+        }
+
         let sendImagePayload = try SamsungArtProtocol.makeSendImageMessage(
             fileSize: imageData.count,
             fileType: "jpg",
-            matte: matte
+            matte: matte,
+            supportedColorIDs: supportedColors
         )
         try await sendText(sendImagePayload, on: wsTask)
 
@@ -215,6 +227,33 @@ actor FrameArtClient {
                 throw FrameArtError.timedOut("waiting for TV approval")
             case .artError(let code, let detail):
                 throw FrameArtError.tvRejected(code: code, detail: detail)
+            default:
+                continue
+            }
+        }
+    }
+
+    private func fetchMatteCatalog(
+        on wsTask: URLSessionWebSocketTask,
+        fallbackHost: String
+    ) async throws -> SamsungArtProtocol.MatteCatalog? {
+        let payload = try SamsungArtProtocol.makeGetMatteListMessage()
+        try await sendText(payload, on: wsTask)
+
+        let deadline = Date().addingTimeInterval(2.5)
+        while true {
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { return nil }
+            let event = try await receiveEvent(
+                on: wsTask,
+                fallbackHost: fallbackHost,
+                timeoutSeconds: remaining
+            )
+            switch event {
+            case .matteList(let catalog):
+                return catalog
+            case .artError:
+                return nil
             default:
                 continue
             }

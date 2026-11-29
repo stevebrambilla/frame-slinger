@@ -130,4 +130,25 @@ struct SamsungProtocolTests {
         """
         #expect(TVDiscoveryService.extractLocationHost(fromSSDPResponse: ssdp) == "192.168.1.77")
     }
+
+    @Test func parsesGetMatteListAndNormalizesBurgundyQuirk() {
+        let message = """
+        {
+          "event": "d2d_service_message",
+          "data": "{\\"event\\":\\"get_matte_list\\",\\"matte_type_list\\":\\"[{\\\\\\"matte_type\\\\\\":\\\\\\"none\\\\\\"},{\\\\\\"matte_type\\\\\\":\\\\\\"modern\\\\\\"},{\\\\\\"matte_type\\\\\\":\\\\\\"shadowbox\\\\\\"}]\\",\\"matte_color_list\\":\\"[{\\\\\\"color\\\\\\":\\\\\\"polar\\\\\\"},{\\\\\\"color\\\\\\":\\\\\\"burgandy\\\\\\"}]\\"}"
+        }
+        """
+
+        let event = SamsungArtProtocol.parseIncomingMessage(message, fallbackHost: "192.168.1.42")
+        guard case .matteList(let catalog) = event else {
+            Issue.record("Expected .matteList event, got \(event)")
+            return
+        }
+        #expect(catalog.matteTypes == ["none", "modern", "shadowbox"])
+        #expect(catalog.matteColors == ["polar", "burgandy"])
+
+        let matte = MatteOption(style: .shadowbox, color: .burgundy)
+        #expect(matte.samsungMatteID == "shadowbox_burgundy")
+        #expect(matte.samsungMatteID(supportedColorIDs: catalog.matteColors) == "shadowbox_burgandy")
+    }
 }

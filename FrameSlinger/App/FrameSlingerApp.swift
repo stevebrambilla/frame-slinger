@@ -28,6 +28,11 @@ struct FrameSlingerApp: App {
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!appState.canSend)
 
+                Button(appState.showMatteTray ? "Hide Matte Options" : "Show Matte Options") {
+                    appState.showMatteTray.toggle()
+                }
+                .keyboardShortcut("m", modifiers: .command)
+
                 Divider()
 
                 Button("Rescan Network") {

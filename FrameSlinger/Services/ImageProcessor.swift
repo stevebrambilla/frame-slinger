@@ -44,7 +44,7 @@ struct ImageProcessor: Sendable {
         self.jpegQuality = jpegQuality
     }
 
-    func process(url: URL, matte: MatteOption = .none) throws -> ArtworkItem {
+    func process(url: URL) throws -> ArtworkItem {
         let didAccess = url.startAccessingSecurityScopedResource()
         defer {
             if didAccess {
@@ -62,16 +62,14 @@ struct ImageProcessor: Sendable {
         return try process(
             data: data,
             filename: url.lastPathComponent,
-            sourceURL: url,
-            matte: matte
+            sourceURL: url
         )
     }
 
     func process(
         data: Data,
         filename: String = "Artwork.jpg",
-        sourceURL: URL? = nil,
-        matte: MatteOption = .none
+        sourceURL: URL? = nil
     ) throws -> ArtworkItem {
         // Apply EXIF orientation automatically using Core Image so portrait HEIC/JPEG photos crop upright.
         guard let ciImage = CIImage(data: data, options: [.applyOrientationProperty: true]),
@@ -116,6 +114,50 @@ struct ImageProcessor: Sendable {
         // Create a crisp 1080p preview CGImage for smooth SwiftUI rendering while matching the exact 4K crop.
         let preview = (try? renderToSRGB(image: output4K, width: 1920, height: 1080)) ?? output4K
 
+        // For non-16:9 images, also prepare an uncropped aspect-preserving version for `flexible` matte.
+        var flexibleJPEGData: Data?
+        var flexiblePreviewImage: CGImage?
+        var flexibleOutputWidth = Self.targetWidth
+        var flexibleOutputHeight = Self.targetHeight
+
+        if wasCropped {
+            let normalizedOrigin = ciImage.transformed(
+                by: CGAffineTransform(translationX: -ciImage.extent.origin.x, y: -ciImage.extent.origin.y)
+            )
+            if let uncroppedCG = ciContext.createCGImage(
+                normalizedOrigin,
+                from: CGRect(origin: .zero, size: ciImage.extent.size)
+            ) {
+                let fitSize = Self.aspectFitSize(
+                    sourceWidth: orientedWidth,
+                    sourceHeight: orientedHeight,
+                    maxWidth: Self.targetWidth,
+                    maxHeight: Self.targetHeight
+                )
+                flexibleOutputWidth = fitSize.width
+                flexibleOutputHeight = fitSize.height
+
+                if let renderedFlex = try? renderToSRGB(
+                    image: uncroppedCG,
+                    width: fitSize.width,
+                    height: fitSize.height
+                ), let flexJPEG = try? encodeJPEG(image: renderedFlex, quality: jpegQuality) {
+                    flexibleJPEGData = flexJPEG
+                    let previewFit = Self.aspectFitSize(
+                        sourceWidth: orientedWidth,
+                        sourceHeight: orientedHeight,
+                        maxWidth: 1920,
+                        maxHeight: 1080
+                    )
+                    flexiblePreviewImage = (try? renderToSRGB(
+                        image: renderedFlex,
+                        width: previewFit.width,
+                        height: previewFit.height
+                    )) ?? renderedFlex
+                }
+            }
+        }
+
         return ArtworkItem(
             id: UUID(),
             sourceURL: sourceURL,
@@ -128,9 +170,28 @@ struct ImageProcessor: Sendable {
             outputHeight: Self.targetHeight,
             jpegData: jpegData,
             previewImage: preview,
-            wasCropped: wasCropped,
-            matte: matte
+            flexibleJPEGData: flexibleJPEGData,
+            flexiblePreviewImage: flexiblePreviewImage,
+            flexibleOutputWidth: flexibleOutputWidth,
+            flexibleOutputHeight: flexibleOutputHeight,
+            wasCropped: wasCropped
         )
+    }
+
+    /// Computes the largest integer size fitting inside `(maxWidth, maxHeight)` while preserving aspect ratio.
+    static func aspectFitSize(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        maxWidth: Int,
+        maxHeight: Int
+    ) -> (width: Int, height: Int) {
+        guard sourceWidth > 0, sourceHeight > 0 else {
+            return (maxWidth, maxHeight)
+        }
+        let scale = min(Double(maxWidth) / Double(sourceWidth), Double(maxHeight) / Double(sourceHeight))
+        let w = max(1, Int((Double(sourceWidth) * scale).rounded()))
+        let h = max(1, Int((Double(sourceHeight) * scale).rounded()))
+        return (w, h)
     }
 
     /// Computes the largest centered rectangle inside `source` matching `targetAspectRatio`.
