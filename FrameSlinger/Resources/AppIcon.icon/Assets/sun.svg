@@ -6,5 +6,5 @@
       <stop offset="100%" stop-color="#F55442"/>
     </linearGradient>
   </defs>
-  <circle cx="512" cy="458" r="112" fill="url(#sunGrad)"/>
+  <circle cx="512" cy="488" r="134" fill="url(#sunGrad)"/>
 </svg>

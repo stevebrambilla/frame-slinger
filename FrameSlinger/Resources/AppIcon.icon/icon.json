@@ -17,50 +17,6 @@
   },
   "groups": [
     {
-      "blend-mode": "plus-lighter",
-      "blur-material": 0.2,
-      "layers": [
-        {
-          "glass": true,
-          "image-name": "swoosh-main.svg",
-          "name": "Glass Ribbon (Primary)",
-          "opacity": 0.42
-        }
-      ],
-      "lighting": "individual",
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.4
-      },
-      "specular": true,
-      "translucency": {
-        "enabled": true,
-        "value": 0.88
-      }
-    },
-    {
-      "blend-mode": "plus-lighter",
-      "blur-material": 0.25,
-      "layers": [
-        {
-          "glass": true,
-          "image-name": "swoosh-twist.svg",
-          "name": "Glass Ribbon (Twist)",
-          "opacity": 0.34
-        }
-      ],
-      "lighting": "individual",
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.35
-      },
-      "specular": true,
-      "translucency": {
-        "enabled": true,
-        "value": 0.85
-      }
-    },
-    {
       "layers": [
         {
           "glass": true,
