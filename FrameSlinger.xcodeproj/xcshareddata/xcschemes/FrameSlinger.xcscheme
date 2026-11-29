@@ -15,7 +15,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "F10000050000000000000001"
+               BlueprintIdentifier = "AA1D00AE30BBE3FE000EE225"
                BuildableName = "FrameSlinger.app"
                BlueprintName = "FrameSlinger"
                ReferencedContainer = "container:FrameSlinger.xcodeproj">
@@ -35,7 +35,7 @@
             parallelizable = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "F100000A0000000000000001"
+               BlueprintIdentifier = "AA21B7CC30BBE40100658196"
                BuildableName = "FrameSlingerTests.xctest"
                BlueprintName = "FrameSlingerTests"
                ReferencedContainer = "container:FrameSlinger.xcodeproj">
@@ -57,7 +57,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F10000050000000000000001"
+            BlueprintIdentifier = "AA1D00AE30BBE3FE000EE225"
             BuildableName = "FrameSlinger.app"
             BlueprintName = "FrameSlinger"
             ReferencedContainer = "container:FrameSlinger.xcodeproj">
@@ -74,7 +74,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "F10000050000000000000001"
+            BlueprintIdentifier = "AA1D00AE30BBE3FE000EE225"
             BuildableName = "FrameSlinger.app"
             BlueprintName = "FrameSlinger"
             ReferencedContainer = "container:FrameSlinger.xcodeproj">
