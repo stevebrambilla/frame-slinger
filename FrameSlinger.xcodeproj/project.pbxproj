@@ -25,7 +25,6 @@
 		F100000E0000000000000001 /* Exceptions for "FrameSlinger" folder in "FrameSlinger" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				Resources/FrameSlinger.entitlements,
 				Resources/Info.plist,
 			);
 			target = F10000050000000000000001 /* FrameSlinger */;

@@ -1,0 +1,122 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "extended-srgb:0.03137,0.05098,0.19608,1.00000",
+      "extended-srgb:0.19608,0.23529,0.32157,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0.0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1.0
+      }
+    }
+  },
+  "groups": [
+    {
+      "blend-mode": "plus-lighter",
+      "blur-material": 0.2,
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "swoosh-main.svg",
+          "name": "Glass Ribbon (Primary)",
+          "opacity": 0.42
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.4
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.88
+      }
+    },
+    {
+      "blend-mode": "plus-lighter",
+      "blur-material": 0.25,
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "swoosh-twist.svg",
+          "name": "Glass Ribbon (Twist)",
+          "opacity": 0.34
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.35
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.85
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "frame-bezel.svg",
+          "name": "TV Frame Bezel"
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.55
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.22
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "hill-blue.svg",
+          "name": "Cobalt Wave"
+        },
+        {
+          "glass": true,
+          "image-name": "hill-teal.svg",
+          "name": "Teal Hill"
+        },
+        {
+          "glass": true,
+          "image-name": "sun.svg",
+          "name": "Sun"
+        },
+        {
+          "image-name": "screen-bg.svg",
+          "name": "Screen Backdrop"
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.45
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.32
+      }
+    }
+  ],
+  "supported-platforms": {
+    "circles": [
+      "watchOS"
+    ],
+    "squares": "shared"
+  }
+}

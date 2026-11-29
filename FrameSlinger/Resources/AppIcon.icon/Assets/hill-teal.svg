@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="screenClip">
+      <rect x="166" y="292" width="692" height="368" rx="12" ry="12"/>
+    </clipPath>
+    <linearGradient id="tealGrad" x1="0.3" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#20A3A0"/>
+      <stop offset="100%" stop-color="#0E5A64"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#screenClip)">
+    <path d="M 150 544 C 245 470, 322 458, 392 470 C 464 482, 526 528, 600 564 L 600 676 L 150 676 Z"
+          fill="url(#tealGrad)"/>
+  </g>
+</svg>

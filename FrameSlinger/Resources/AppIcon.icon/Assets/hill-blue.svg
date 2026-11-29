@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="screenClip">
+      <rect x="166" y="292" width="692" height="368" rx="12" ry="12"/>
+    </clipPath>
+    <linearGradient id="cobaltGrad" x1="0.6" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#4093F5"/>
+      <stop offset="55%" stop-color="#2162C4"/>
+      <stop offset="100%" stop-color="#143D8C"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#screenClip)">
+    <path d="M 150 572 C 258 618, 376 614, 476 540 C 562 476, 642 454, 726 472 C 782 484, 830 508, 874 538 L 874 676 L 150 676 Z"
+          fill="url(#cobaltGrad)"/>
+  </g>
+</svg>
