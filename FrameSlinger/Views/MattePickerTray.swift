@@ -36,7 +36,7 @@ struct MattePickerTray: View {
                     VStack(spacing: 5) {
                         MatteStyleThumbnail(
                             style: style,
-                            matteColor: selection.resolvedColor.swiftUIColor,
+                            matteColor: selection.resolvedColor,
                             isSelected: isSelected
                         )
                         Text(style.displayName)
@@ -118,60 +118,72 @@ struct MattePickerTray: View {
 
 private struct MatteStyleThumbnail: View {
     let style: MatteOption.Style
-    let matteColor: Color
+    let matteColor: MatteOption.ColorOption
     let isSelected: Bool
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                .fill(style == .none ? Color.primary.opacity(0.22) : matteColor)
+                .fill(style == .none ? Color.primary.opacity(0.22) : matteColor.swiftUIColor)
 
             switch style {
             case .none:
                 RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                    .fill(Color.accentColor.opacity(isSelected ? 0.55 : 0.30))
+                    .fill(Color.accentColor.opacity(isSelected ? 0.60 : 0.36))
                     .padding(1)
             case .modernThin:
                 openingRect
-                    .padding(3)
+                    .padding(3.5)
             case .modern:
                 openingRect
                     .padding(5.5)
             case .modernWide:
                 openingRect
-                    .padding(8)
+                    .padding(7.5)
             case .shadowbox:
                 openingRect
-                    .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
-                    .padding(6)
+                    .shadow(
+                        color: .black.opacity(matteColor.isDark ? 0.85 : 0.60),
+                        radius: 2,
+                        y: 1
+                    )
+                    .padding(2.5)
             case .flexible:
                 openingRect
-                    .frame(width: 17, height: 19)
-            case .panoramic:
-                openingRect
-                    .padding(.horizontal, 3.5)
-                    .padding(.vertical, 8.5)
+                    .padding(2)
             }
         }
         .frame(width: 44, height: 26)
         .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.22), lineWidth: 0.75)
+                .strokeBorder(Color.primary.opacity(0.28), lineWidth: 0.75)
         }
     }
 
     private var openingRect: some View {
-        Rectangle()
+        // Use non-adaptive colors keyed to the matte board's own brightness rather than
+        // system appearance, so the opening stays high-contrast in both Light and Dark mode.
+        let colors: [Color] = matteColor.isDark
+            ? [Color(white: 0.78), Color(white: 0.62)]
+            : [Color(white: 0.34), Color(white: 0.22)]
+
+        return Rectangle()
             .fill(
                 LinearGradient(
-                    colors: [
-                        Color.secondary.opacity(0.55),
-                        Color.secondary.opacity(0.82),
-                    ],
+                    colors: colors,
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
             )
+            .overlay {
+                Rectangle()
+                    .strokeBorder(
+                        matteColor.isDark
+                            ? Color.white.opacity(0.22)
+                            : Color.black.opacity(0.18),
+                        lineWidth: 0.5
+                    )
+            }
     }
 }

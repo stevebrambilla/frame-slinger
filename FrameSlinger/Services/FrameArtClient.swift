@@ -59,6 +59,112 @@ private final class LocalTVTLSDelegate: NSObject, URLSessionDelegate, Sendable {
     }
 }
 
+/// Decouples `URLSessionWebSocketTask.receive()` from Swift task cancellation so soft timeouts
+/// (e.g. `ms.channel.ready`, `get_matte_list`, `image_selected`) never deadlock or hang.
+private actor WebSocketEventQueue {
+    private let wsTask: URLSessionWebSocketTask
+    private let fallbackHost: String
+    private var buffered: [Result<SamsungArtProtocol.IncomingEvent, Error>] = []
+    private var waiter: CheckedContinuation<SamsungArtProtocol.IncomingEvent?, Error>?
+    private var isClosed = false
+    private var readerTask: Task<Void, Never>?
+
+    init(wsTask: URLSessionWebSocketTask, fallbackHost: String) {
+        self.wsTask = wsTask
+        self.fallbackHost = fallbackHost
+    }
+
+    func start() {
+        guard readerTask == nil else { return }
+        let task = wsTask
+        let host = fallbackHost
+        readerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let message = try await task.receive()
+                    let event: SamsungArtProtocol.IncomingEvent
+                    switch message {
+                    case .string(let text):
+                        event = SamsungArtProtocol.parseIncomingMessage(text, fallbackHost: host)
+                    case .data(let data):
+                        let text = String(decoding: data, as: UTF8.self)
+                        event = SamsungArtProtocol.parseIncomingMessage(text, fallbackHost: host)
+                    @unknown default:
+                        event = .ignored
+                    }
+                    await self?.enqueue(.success(event))
+                } catch {
+                    await self?.enqueue(.failure(FrameArtError.connectionFailed(error.localizedDescription)))
+                    return
+                }
+            }
+        }
+    }
+
+    func close() {
+        isClosed = true
+        readerTask?.cancel()
+        readerTask = nil
+        wsTask.cancel(with: .normalClosure, reason: nil)
+        if let pending = waiter {
+            waiter = nil
+            pending.resume(returning: nil)
+        }
+    }
+
+    /// Returns the next incoming event, or `nil` if `timeoutSeconds` elapses without an event.
+    func nextEvent(timeoutSeconds: Double) async throws -> SamsungArtProtocol.IncomingEvent? {
+        if !buffered.isEmpty {
+            let item = buffered.removeFirst()
+            return try item.get()
+        }
+        if isClosed {
+            return nil
+        }
+
+        let timeoutTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0.05, timeoutSeconds)))
+            if !Task.isCancelled {
+                await self?.expireWaiter()
+            }
+        }
+        defer { timeoutTask.cancel() }
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if !self.buffered.isEmpty {
+                    let item = self.buffered.removeFirst()
+                    continuation.resume(with: item.map { Optional($0) })
+                } else if self.isClosed {
+                    continuation.resume(returning: nil)
+                } else {
+                    self.waiter = continuation
+                }
+            }
+        } onCancel: {
+            Task { [weak self] in
+                await self?.expireWaiter()
+            }
+        }
+    }
+
+    private func enqueue(_ result: Result<SamsungArtProtocol.IncomingEvent, Error>) {
+        if let pending = waiter {
+            waiter = nil
+            pending.resume(with: result.map { Optional($0) })
+        } else if !isClosed {
+            buffered.append(result)
+        }
+    }
+
+    private func expireWaiter() {
+        if let pending = waiter {
+            waiter = nil
+            pending.resume(returning: nil)
+        }
+    }
+}
+
 actor FrameArtClient {
     enum ProgressStage: Sendable {
         case connecting
@@ -89,7 +195,11 @@ actor FrameArtClient {
         let wsTask = session.webSocketTask(with: url)
         wsTask.resume()
 
+        let events = WebSocketEventQueue(wsTask: wsTask, fallbackHost: tv.host)
+        await events.start()
+
         defer {
+            Task { await events.close() }
             wsTask.cancel(with: .normalClosure, reason: nil)
             session.invalidateAndCancel()
         }
@@ -105,8 +215,7 @@ actor FrameArtClient {
         let updatedToken: String?
         do {
             updatedToken = try await waitForChannelConnect(
-                on: wsTask,
-                fallbackHost: tv.host,
+                events: events,
                 timeoutSeconds: tv.isPaired ? 12 : 45
             )
             approvalHintTask?.cancel()
@@ -115,12 +224,15 @@ actor FrameArtClient {
             throw error
         }
 
+        // Wait briefly for `ms.channel.ready` (2022+ Frame TVs emit this immediately after connect).
+        await waitBrieflyForChannelReady(events: events, timeoutSeconds: 1.5)
+
         onStageChange(.uploading)
 
         // Query the TV's supported matte list once per TV so firmware color spelling quirks are handled automatically.
         var supportedColors = cachedMatteCatalogs[tv.id]?.matteColors
         if matte.isEnabled && supportedColors == nil {
-            if let catalog = try? await fetchMatteCatalog(on: wsTask, fallbackHost: tv.host) {
+            if let catalog = try? await fetchMatteCatalog(on: wsTask, events: events) {
                 cachedMatteCatalogs[tv.id] = catalog
                 supportedColors = catalog.matteColors
             }
@@ -135,8 +247,7 @@ actor FrameArtClient {
         try await sendText(sendImagePayload, on: wsTask)
 
         let connInfo = try await waitForReadyToUse(
-            on: wsTask,
-            fallbackHost: tv.host,
+            events: events,
             timeoutSeconds: 15
         )
 
@@ -145,11 +256,10 @@ actor FrameArtClient {
             secKey: connInfo.secKey,
             fileType: "jpg"
         )
-        try await sendOverD2DSocket(frame: frame, connInfo: connInfo)
+        try await sendOverD2DSocket(frame: frame, connInfo: connInfo, timeoutSeconds: 30)
 
         let contentID = try await waitForImageAdded(
-            on: wsTask,
-            fallbackHost: tv.host,
+            events: events,
             timeoutSeconds: 30
         )
 
@@ -163,9 +273,8 @@ actor FrameArtClient {
 
         // Wait briefly for confirmation; some firmwares display immediately without sending `image_selected`.
         _ = try? await waitForImageSelected(
-            on: wsTask,
-            fallbackHost: tv.host,
-            timeoutSeconds: 5
+            events: events,
+            timeoutSeconds: 4
         )
 
         return ArtUploadResult(contentID: contentID, updatedToken: updatedToken)
@@ -181,28 +290,8 @@ actor FrameArtClient {
         }
     }
 
-    private func receiveEvent(
-        on wsTask: URLSessionWebSocketTask,
-        fallbackHost: String,
-        timeoutSeconds: Double
-    ) async throws -> SamsungArtProtocol.IncomingEvent {
-        try await withTimeout(seconds: timeoutSeconds, stage: "waiting for TV response") {
-            let message = try await wsTask.receive()
-            switch message {
-            case .string(let text):
-                return SamsungArtProtocol.parseIncomingMessage(text, fallbackHost: fallbackHost)
-            case .data(let data):
-                let text = String(decoding: data, as: UTF8.self)
-                return SamsungArtProtocol.parseIncomingMessage(text, fallbackHost: fallbackHost)
-            @unknown default:
-                return .ignored
-            }
-        }
-    }
-
     private func waitForChannelConnect(
-        on wsTask: URLSessionWebSocketTask,
-        fallbackHost: String,
+        events: WebSocketEventQueue,
         timeoutSeconds: Double
     ) async throws -> String? {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
@@ -212,11 +301,9 @@ actor FrameArtClient {
                 throw FrameArtError.timedOut("connecting to the TV")
             }
 
-            let event = try await receiveEvent(
-                on: wsTask,
-                fallbackHost: fallbackHost,
-                timeoutSeconds: remaining
-            )
+            guard let event = try await events.nextEvent(timeoutSeconds: remaining) else {
+                throw FrameArtError.timedOut("connecting to the TV")
+            }
 
             switch event {
             case .channelConnected(let token):
@@ -233,9 +320,24 @@ actor FrameArtClient {
         }
     }
 
+    private func waitBrieflyForChannelReady(
+        events: WebSocketEventQueue,
+        timeoutSeconds: Double
+    ) async {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while deadline.timeIntervalSinceNow > 0 {
+            guard let event = try? await events.nextEvent(timeoutSeconds: deadline.timeIntervalSinceNow) else {
+                return
+            }
+            if case .channelReady = event {
+                return
+            }
+        }
+    }
+
     private func fetchMatteCatalog(
         on wsTask: URLSessionWebSocketTask,
-        fallbackHost: String
+        events: WebSocketEventQueue
     ) async throws -> SamsungArtProtocol.MatteCatalog? {
         let payload = try SamsungArtProtocol.makeGetMatteListMessage()
         try await sendText(payload, on: wsTask)
@@ -244,11 +346,9 @@ actor FrameArtClient {
         while true {
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0 else { return nil }
-            let event = try await receiveEvent(
-                on: wsTask,
-                fallbackHost: fallbackHost,
-                timeoutSeconds: remaining
-            )
+            guard let event = try await events.nextEvent(timeoutSeconds: remaining) else {
+                return nil
+            }
             switch event {
             case .matteList(let catalog):
                 return catalog
@@ -261,8 +361,7 @@ actor FrameArtClient {
     }
 
     private func waitForReadyToUse(
-        on wsTask: URLSessionWebSocketTask,
-        fallbackHost: String,
+        events: WebSocketEventQueue,
         timeoutSeconds: Double
     ) async throws -> SamsungArtProtocol.D2DConnectionInfo {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
@@ -272,11 +371,9 @@ actor FrameArtClient {
                 throw FrameArtError.timedOut("preparing artwork upload")
             }
 
-            let event = try await receiveEvent(
-                on: wsTask,
-                fallbackHost: fallbackHost,
-                timeoutSeconds: remaining
-            )
+            guard let event = try await events.nextEvent(timeoutSeconds: remaining) else {
+                throw FrameArtError.timedOut("preparing artwork upload")
+            }
 
             switch event {
             case .readyToUse(let connInfo):
@@ -292,8 +389,7 @@ actor FrameArtClient {
     }
 
     private func waitForImageAdded(
-        on wsTask: URLSessionWebSocketTask,
-        fallbackHost: String,
+        events: WebSocketEventQueue,
         timeoutSeconds: Double
     ) async throws -> String {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
@@ -303,11 +399,9 @@ actor FrameArtClient {
                 throw FrameArtError.timedOut("confirming upload on TV")
             }
 
-            let event = try await receiveEvent(
-                on: wsTask,
-                fallbackHost: fallbackHost,
-                timeoutSeconds: remaining
-            )
+            guard let event = try await events.nextEvent(timeoutSeconds: remaining) else {
+                throw FrameArtError.timedOut("confirming upload on TV")
+            }
 
             switch event {
             case .imageAdded(let contentID):
@@ -321,8 +415,7 @@ actor FrameArtClient {
     }
 
     private func waitForImageSelected(
-        on wsTask: URLSessionWebSocketTask,
-        fallbackHost: String,
+        events: WebSocketEventQueue,
         timeoutSeconds: Double
     ) async throws {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
@@ -330,11 +423,9 @@ actor FrameArtClient {
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0 else { return }
 
-            let event = try await receiveEvent(
-                on: wsTask,
-                fallbackHost: fallbackHost,
-                timeoutSeconds: remaining
-            )
+            guard let event = try await events.nextEvent(timeoutSeconds: remaining) else {
+                return
+            }
 
             switch event {
             case .imageSelected:
@@ -351,7 +442,8 @@ actor FrameArtClient {
 
     private func sendOverD2DSocket(
         frame: Data,
-        connInfo: SamsungArtProtocol.D2DConnectionInfo
+        connInfo: SamsungArtProtocol.D2DConnectionInfo,
+        timeoutSeconds: Double
     ) async throws {
         guard let port = NWEndpoint.Port(rawValue: connInfo.port) else {
             throw FrameArtError.socketTransferFailed("Invalid upload port \(connInfo.port).")
@@ -379,70 +471,60 @@ actor FrameArtClient {
             using: parameters
         )
 
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let resumed = OSAllocatedUnfairLock(initialState: false)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let resumed = OSAllocatedUnfairLock(initialState: false)
+                let timer = DispatchSource.makeTimerSource(queue: queue)
 
-            @Sendable func finish(_ result: Result<Void, Error>) {
-                let shouldResume = resumed.withLock { alreadyResumed -> Bool in
-                    guard !alreadyResumed else { return false }
-                    alreadyResumed = true
-                    return true
+                @Sendable func finish(_ result: Result<Void, Error>) {
+                    let shouldResume = resumed.withLock { alreadyResumed -> Bool in
+                        guard !alreadyResumed else { return false }
+                        alreadyResumed = true
+                        return true
+                    }
+                    guard shouldResume else { return }
+                    timer.cancel()
+                    connection.stateUpdateHandler = nil
+                    connection.cancel()
+                    continuation.resume(with: result)
                 }
-                guard shouldResume else { return }
-                connection.stateUpdateHandler = nil
-                connection.cancel()
-                continuation.resume(with: result)
-            }
 
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    connection.send(
-                        content: frame,
-                        contentContext: .finalMessage,
-                        isComplete: true,
-                        completion: .contentProcessed { sendError in
-                            if let sendError {
-                                finish(.failure(FrameArtError.socketTransferFailed(sendError.localizedDescription)))
-                            } else {
-                                finish(.success(()))
+                timer.schedule(deadline: .now() + timeoutSeconds)
+                timer.setEventHandler {
+                    finish(.failure(FrameArtError.timedOut("transferring image bytes to the TV")))
+                }
+                timer.resume()
+
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
+                        connection.send(
+                            content: frame,
+                            contentContext: .finalMessage,
+                            isComplete: true,
+                            completion: .contentProcessed { sendError in
+                                if let sendError {
+                                    finish(.failure(FrameArtError.socketTransferFailed(sendError.localizedDescription)))
+                                } else {
+                                    finish(.success(()))
+                                }
                             }
-                        }
-                    )
-                case .failed(let error):
-                    finish(.failure(FrameArtError.socketTransferFailed(error.localizedDescription)))
-                case .waiting(let error):
-                    finish(.failure(FrameArtError.socketTransferFailed(error.localizedDescription)))
-                case .cancelled:
-                    finish(.failure(FrameArtError.socketTransferFailed("Upload socket cancelled.")))
-                default:
-                    break
+                        )
+                    case .failed(let error):
+                        finish(.failure(FrameArtError.socketTransferFailed(error.localizedDescription)))
+                    case .waiting(let error):
+                        finish(.failure(FrameArtError.socketTransferFailed(error.localizedDescription)))
+                    case .cancelled:
+                        finish(.failure(FrameArtError.socketTransferFailed("Upload socket cancelled.")))
+                    default:
+                        break
+                    }
                 }
-            }
 
-            connection.start(queue: queue)
-        }
-    }
-
-    private func withTimeout<T: Sendable>(
-        seconds: Double,
-        stage: String,
-        operation: @escaping @Sendable () async throws -> T
-    ) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask {
-                try await operation()
+                connection.start(queue: queue)
             }
-            group.addTask {
-                try await Task.sleep(for: .seconds(seconds))
-                throw FrameArtError.timedOut(stage)
-            }
-
-            defer { group.cancelAll() }
-            guard let first = try await group.next() else {
-                throw FrameArtError.timedOut(stage)
-            }
-            return first
+        } onCancel: {
+            connection.cancel()
         }
     }
 }

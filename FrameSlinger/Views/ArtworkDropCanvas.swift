@@ -60,7 +60,7 @@ struct ArtworkDropCanvas: View {
                 ZStack {
                     if matte.isEnabled {
                         matteBoardBackground
-                        mattedArtwork(previewCG, in: size)
+                        mattedArtwork(previewCG, isUncroppedNon16x9: artwork.wasCropped, in: size)
                     } else {
                         Image(decorative: previewCG, scale: 1.0)
                             .resizable()
@@ -116,11 +116,63 @@ struct ArtworkDropCanvas: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
+
+            // Shadowbox sits sunken inside the TV bezel, casting a tight outer perimeter shadow onto the matte.
+            if matte.style == .shadowbox {
+                outerSunkenMatteShadow
+            }
         }
     }
 
+    private var outerSunkenMatteShadow: some View {
+        let isDarkMat = matte.resolvedColor.isDark
+        let topAlpha: Double = isDarkMat ? 0.50 : 0.30
+        let sideAlpha: Double = isDarkMat ? 0.32 : 0.18
+        let bottomAlpha: Double = isDarkMat ? 0.22 : 0.10
+
+        return Rectangle()
+            .fill(Color.clear)
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    colors: [Color.black.opacity(topAlpha), Color.clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 9)
+            }
+            .overlay(alignment: .leading) {
+                LinearGradient(
+                    colors: [Color.black.opacity(sideAlpha), Color.clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 7)
+            }
+            .overlay(alignment: .trailing) {
+                LinearGradient(
+                    colors: [Color.black.opacity(sideAlpha), Color.clear],
+                    startPoint: .trailing,
+                    endPoint: .leading
+                )
+                .frame(width: 7)
+            }
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    colors: [Color.black.opacity(bottomAlpha), Color.clear],
+                    startPoint: .bottom,
+                    endPoint: .top
+                )
+                .frame(height: 5)
+            }
+            .allowsHitTesting(false)
+    }
+
     @ViewBuilder
-    private func mattedArtwork(_ cgImage: CGImage, in canvasSize: CGSize) -> some View {
+    private func mattedArtwork(
+        _ cgImage: CGImage,
+        isUncroppedNon16x9: Bool,
+        in canvasSize: CGSize
+    ) -> some View {
         let w = canvasSize.width
         let h = canvasSize.height
 
@@ -129,29 +181,63 @@ struct ArtworkDropCanvas: View {
             EmptyView()
 
         case .modernThin:
-            fixedOpeningArtwork(cgImage, width: w * 0.89, height: h * 0.89, isShadowbox: false)
+            let border = h * 0.085
+            fixedOpeningArtwork(cgImage, width: w - border * 2, height: h - border * 2, bevelStrength: 0.85)
 
         case .modern:
-            fixedOpeningArtwork(cgImage, width: w * 0.78, height: h * 0.78, isShadowbox: false)
+            // Consistent matte thickness on all four sides (top/bottom matches left/right).
+            let border = h * 0.155
+            fixedOpeningArtwork(cgImage, width: w - border * 2, height: h - border * 2, bevelStrength: 1.0)
 
         case .modernWide:
-            fixedOpeningArtwork(cgImage, width: w * 0.64, height: h * 0.64, isShadowbox: false)
+            // Slightly thicker wide mat with consistent thickness on all four sides.
+            let border = h * 0.215
+            fixedOpeningArtwork(cgImage, width: w - border * 2, height: h - border * 2, bevelStrength: 1.0)
 
         case .shadowbox:
-            fixedOpeningArtwork(cgImage, width: w * 0.74, height: h * 0.74, isShadowbox: true)
-
-        case .panoramic:
-            fixedOpeningArtwork(cgImage, width: w * 0.87, height: h * 0.56, isShadowbox: false)
-
-        case .flexible:
-            let inset = min(w, h) * 0.11
+            // On The Frame, Shadowbox float-mounts the picture with a slim inset all around
+            // and casts a tight outer drop shadow from the picture onto the sunken matte board.
+            let inset = h * 0.042
             Image(decorative: cgImage, scale: 1.0)
                 .resizable()
-                .scaledToFit()
-                .frame(maxWidth: max(1, w - inset * 2), maxHeight: max(1, h - inset * 2))
-                .overlay {
-                    matteOpeningBevel(isShadowbox: false)
-                }
+                .scaledToFill()
+                .frame(width: max(1, w - inset * 2), height: max(1, h - inset * 2))
+                .clipped()
+                .shadow(
+                    color: .black.opacity(matte.resolvedColor.isDark ? 0.60 : 0.34),
+                    radius: 6,
+                    x: 0,
+                    y: 3
+                )
+                .shadow(
+                    color: .black.opacity(matte.resolvedColor.isDark ? 0.40 : 0.20),
+                    radius: 1.5,
+                    x: 0,
+                    y: 1
+                )
+
+        case .flexible:
+            // Even thin border across all 4 sides for 16:9 images; adaptive aspect-preserving
+            // opening for non-16:9 artwork.
+            let inset = h * 0.052
+            if isUncroppedNon16x9 {
+                Image(decorative: cgImage, scale: 1.0)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: max(1, w - inset * 2), maxHeight: max(1, h - inset * 2))
+                    .overlay {
+                        matteOpeningBevel(strength: 0.9)
+                    }
+            } else {
+                Image(decorative: cgImage, scale: 1.0)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: max(1, w - inset * 2), height: max(1, h - inset * 2))
+                    .clipped()
+                    .overlay {
+                        matteOpeningBevel(strength: 0.9)
+                    }
+            }
         }
     }
 
@@ -159,7 +245,7 @@ struct ArtworkDropCanvas: View {
         _ cgImage: CGImage,
         width: CGFloat,
         height: CGFloat,
-        isShadowbox: Bool
+        bevelStrength: Double
     ) -> some View {
         Image(decorative: cgImage, scale: 1.0)
             .resizable()
@@ -167,56 +253,49 @@ struct ArtworkDropCanvas: View {
             .frame(width: max(1, width), height: max(1, height))
             .clipped()
             .overlay {
-                matteOpeningBevel(isShadowbox: isShadowbox)
+                matteOpeningBevel(strength: bevelStrength)
             }
     }
 
-    private func matteOpeningBevel(isShadowbox: Bool) -> some View {
-        ZStack {
-            if isShadowbox {
-                // Deep recessed drop shadow cast from the shadowbox mat onto the artwork.
-                Rectangle()
-                    .strokeBorder(Color.black.opacity(0.42), lineWidth: 2)
-                    .overlay(alignment: .top) {
-                        LinearGradient(
-                            colors: [Color.black.opacity(0.48), Color.clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 18)
-                    }
-                    .overlay(alignment: .leading) {
-                        LinearGradient(
-                            colors: [Color.black.opacity(0.28), Color.clear],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: 12)
-                    }
-                    .overlay(alignment: .trailing) {
-                        LinearGradient(
-                            colors: [Color.black.opacity(0.22), Color.clear],
-                            startPoint: .trailing,
-                            endPoint: .leading
-                        )
-                        .frame(width: 10)
-                    }
-            } else {
-                // Subtle 45-degree paper mat-board bevel edge.
-                Rectangle()
-                    .strokeBorder(
-                        Color.black.opacity(matte.resolvedColor.isDark ? 0.50 : 0.16),
-                        lineWidth: 1
+    private func matteOpeningBevel(strength: Double) -> some View {
+        let isDarkMat = matte.resolvedColor.isDark
+        let bevelWidth: CGFloat = isDarkMat ? 2.5 : 2.0
+
+        // Overhead gallery lighting on a light paper-core 45° mat bevel:
+        // - Top bevel is softly shaded
+        // - Side bevels are light, closely matching the bright bottom bevel
+        let topEdgeColor = Color.black.opacity(min(1.0, (isDarkMat ? 0.38 : 0.18) * strength))
+        let sideEdgeColor = Color.white.opacity(min(1.0, (isDarkMat ? 0.66 : 0.58) * strength))
+        let bottomEdgeColor = Color.white.opacity(min(1.0, (isDarkMat ? 0.78 : 0.72) * strength))
+
+        return ZStack {
+            // Soft recessed shadow just below the top bevel edge.
+            Rectangle()
+                .fill(Color.clear)
+                .overlay(alignment: .top) {
+                    LinearGradient(
+                        colors: [Color.black.opacity((isDarkMat ? 0.22 : 0.10) * strength), Color.clear],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
-                    .overlay(alignment: .top) {
-                        LinearGradient(
-                            colors: [Color.black.opacity(0.16), Color.clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 5)
-                    }
-            }
+                    .frame(height: 5)
+                }
+
+            // 4-sided 45° cut bevel rim (softly shaded top, light sides closely matching bright bottom).
+            Rectangle()
+                .fill(Color.clear)
+                .overlay(alignment: .top) {
+                    topEdgeColor.frame(height: bevelWidth)
+                }
+                .overlay(alignment: .bottom) {
+                    bottomEdgeColor.frame(height: bevelWidth)
+                }
+                .overlay(alignment: .leading) {
+                    sideEdgeColor.frame(width: bevelWidth)
+                }
+                .overlay(alignment: .trailing) {
+                    sideEdgeColor.frame(width: bevelWidth)
+                }
         }
         .allowsHitTesting(false)
     }

@@ -29,7 +29,7 @@ Putting a piece of art on a Samsung Frame TV shouldn't require fighting a bloate
 ## Highlights
 
 - 🖼️ **Drop, Crop & Preview in 4K** — Drop JPEG, PNG, HEIC, WebP, or TIFF artwork straight onto the window. Images are automatically center-cropped to 4K (`3840 × 2160`, 16:9, sRGB) with a `4K` badge when your source has native 4K detail.
-- 🎨 **Live Matte Studio** — Experiment with all **7 matte styles** (*None, Thin, Modern, Wide, Shadowbox, Flexible, Panoramic*) and **16 Frame TV matte colors** in a non-blocking Liquid Glass tray (`⌘M`) with an accurate live preview. Choosing **Flexible** preserves non-16:9 artwork without cropping.
+- 🎨 **Live Matte Studio** — Experiment with all **6 matte styles** (*None, Thin, Modern, Wide, Shadowbox, Flexible*) and **16 Frame TV matte colors** in a non-blocking Liquid Glass tray (`⌘M`) with an accurate live preview. Choosing **Flexible** preserves non-16:9 artwork without cropping.
 - 📡 **Zero-Config TV Discovery** — Automatically finds Samsung Frame TVs on your LAN via SSDP + `/api/v2/` capability checks, remembers your TV's device ID (`duid`) and pairing token across launches (even if its IP changes via DHCP), and tucks a manual IP fallback out of the way for multi-VLAN setups.
 - ⚡ **Direct Local Upload & Instant Display** — Talks directly to your Frame TV's local Art Mode WebSocket (`wss://<tv-ip>:8002/api/v2/channels/com.samsung.art-app`), transfers the artwork over the TV's D2D socket, and switches the screen to display it immediately.
 - 🧊 **Built for Modern macOS** — Pure SwiftUI, Swift 6 strict concurrency, native Liquid Glass controls, an Icon Composer `.icon` bundle, and Xcode 27.2's JSON project format (`project.xcproj`).
@@ -55,6 +55,6 @@ xcodebuild -project FrameSlinger.xcodeproj -scheme FrameSlinger test
 |---|---|
 | `⌘O` | Choose artwork |
 | `⌘M` | Toggle matte tray |
-| `⌘↩` | Send & display on Frame TV |
+| `↩` or `⌘↩` | Send & display on Frame TV |
 | `⌘R` | Rescan local network for TVs |
 | `⌘⌫` | Clear current artwork |

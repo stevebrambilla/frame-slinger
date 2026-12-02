@@ -147,8 +147,18 @@ struct SamsungProtocolTests {
         #expect(catalog.matteTypes == ["none", "modern", "shadowbox"])
         #expect(catalog.matteColors == ["polar", "burgandy"])
 
-        let matte = MatteOption(style: .shadowbox, color: .burgundy)
-        #expect(matte.samsungMatteID == "shadowbox_burgundy")
+        let matte = MatteOption(style: .shadowbox, color: .burgandy)
+        #expect(matte.samsungMatteID == "shadowbox_burgandy")
         #expect(matte.samsungMatteID(supportedColorIDs: catalog.matteColors) == "shadowbox_burgandy")
+        #expect(matte.samsungMatteID(supportedColorIDs: ["polar", "burgundy"]) == "shadowbox_burgundy")
+
+        let terracotta = MatteOption(style: .modernThin, color: .redorange)
+        #expect(terracotta.samsungMatteID == "modernthin_redorange")
+        #expect(terracotta.samsungMatteID(supportedColorIDs: ["polar", "terracotta"]) == "modernthin_terracotta")
+
+        // Landscape-only styles must fall back to shadowbox for portrait_matte_id.
+        let wide = MatteOption(style: .modernWide, color: .polar)
+        #expect(wide.samsungMatteID == "modernwide_polar")
+        #expect(wide.samsungPortraitMatteID(supportedColorIDs: nil) == "shadowbox_polar")
     }
 }

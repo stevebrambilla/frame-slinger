@@ -64,6 +64,7 @@ enum SamsungArtProtocol {
         date: Date = Date()
     ) throws -> String {
         let matteID = matte.samsungMatteID(supportedColorIDs: supportedColorIDs)
+        let portraitMatteID = matte.samsungPortraitMatteID(supportedColorIDs: supportedColorIDs)
         let inner: [String: Any] = [
             "request": "send_image",
             "file_type": fileType,
@@ -76,7 +77,7 @@ enum SamsungArtProtocol {
             ],
             "image_date": formatExifDate(date),
             "matte_id": matteID,
-            "portrait_matte_id": matteID,
+            "portrait_matte_id": portraitMatteID,
             "file_size": fileSize,
         ]
         return try wrapArtAppRequest(inner)
@@ -89,11 +90,12 @@ enum SamsungArtProtocol {
         requestID: String = UUID().uuidString
     ) throws -> String {
         let matteID = matte.samsungMatteID(supportedColorIDs: supportedColorIDs)
+        let portraitMatteID = matte.samsungPortraitMatteID(supportedColorIDs: supportedColorIDs)
         let inner: [String: Any] = [
             "request": "change_matte",
             "content_id": contentID,
             "matte_id": matteID,
-            "portrait_matte_id": matteID,
+            "portrait_matte_id": portraitMatteID,
             "request_id": requestID,
             "id": requestID,
         ]

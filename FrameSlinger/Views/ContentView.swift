@@ -171,7 +171,7 @@ struct ContentView: View {
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
                 .disabled(!appState.canSend)
-                .keyboardShortcut(.return, modifiers: .command)
+                .keyboardShortcut(.defaultAction)
             }
         }
     }
